@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Painel SPA - Secretaria de Saúde</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <style>
+    :root{--primary:#006b8f;--accent:#00a9c6;--muted:#6c7a89}
+    body{font-family:Inter,Segoe UI,Arial;background:#f4f7fb;color:#203040;margin:0}
+    .sidebar{width:260px;background:linear-gradient(180deg,var(--primary),#004e63);min-height:100vh;padding:20px;color:#fff;position:fixed}
+    .sidebar .logo{display:flex;align-items:center;gap:10px;margin-bottom:18px}
+    .sidebar img{height:44px}
+    .sidebar h3{margin:0;font-size:1.1rem}
+    .sidebar nav a{display:block;color:#e6f7fb;padding:10px 12px;border-radius:8px;margin-top:6px;text-decoration:none}
+    .sidebar nav a.active{background:rgba(255,255,255,0.08)}
+    main{margin-left:280px;padding:22px}
+    .card{border-radius:10px}
+    .metric{background:#fff;padding:14px;border-radius:10px;box-shadow:0 6px 18px rgba(32,48,64,0.06)}
+    .table-wrap{max-height:420px;overflow:auto}
+    .filter-row .form-control, .filter-row .form-select{height:42px}
+    .small-muted{color:var(--muted);font-size:0.9rem}
+    footer{margin-top:30px;color:var(--muted);font-size:0.85rem}
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="logo">
+      <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/0/0b/Health_cross_blue.png/240px-Health_cross_blue.png" alt="logo">
+      <div>
+        <h3>Secretaria de Saúde</h3>
+        <div class="small-muted">Gestão de Estoque</div>
+      </div>
+    </div>
+
+    <nav>
+      <a href="#" data-target="dashboard" class="active">Dashboard</a>
+      <a href="#" data-target="estoque">Estoque</a>
+      <a href="#" data-target="pedidos">Pedidos</a>
+      <a href="#" data-target="relatorios">Relatórios</a>
+    </nav>
+
+    <hr style="border-color:rgba(255,255,255,0.08)" />
+
+    <div>
+      <button id="btnSelectCSV" class="btn btn-light w-100 mb-2">Importar CSV</button>
+      <input type="file" id="fileInput" accept=".csv" multiple style="display:none" />
+      <button id="downloadSamples" class="btn btn-outline-light w-100 mt-1">Baixar CSVs Exemplo</button>
+    </div>
+  </aside>
+
+  <main>
+    <!-- DASHBOARD -->
+    <section id="dashboard" class="view">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h4>Dashboard</h4>
+        <div class="small-muted">Visão geral do estoque</div>
+      </div>
+
+      <div class="row g-3 mb-3">
+        <div class="col-md-3"><div class="metric"><small class="small-muted">Total de itens</small><h3 id="metricTotalItems">0</h3></div></div>
+        <div class="col-md-3"><div class="metric"><small class="small-muted">Valor estimado (R$)</small><h3 id="metricTotalValue">0,00</h3></div></div>
+        <div class="col-md-3"><div class="metric"><small class="small-muted">Itens abaixo do mínimo</small><h3 id="metricBelowMin">0</h3></div></div>
+        <div class="col-md-3"><div class="metric"><small class="small-muted">Fornecedores</small><h3 id="metricSuppliers">0</h3></div></div>
+      </div>
+
+      <div class="row g-3">
+        <div class="col-md-6"><div class="card p-3"><canvas id="chartStockByCategory" height="200"></canvas></div></div>
+        <div class="col-md-6"><div class="card p-3"><canvas id="chartExpiry" height="200"></canvas></div></div>
+      </div>
+    </section>
+
+    <!-- ESTOQUE -->
+    <section id="estoque" class="view" style="display:none">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h4>Estoque</h4>
+        <div class="small-muted">Filtros e gerenciamento</div>
+      </div>
+
+      <div class="card p-3 mb-3">
+        <div class="row g-2 filter-row">
+          <div class="col-md-3"><select id="filterCategory" class="form-select"><option value="">Todas as categorias</option></select></div>
+          <div class="col-md-3"><select id="filterSupplier" class="form-select"><option value="">Todos os fornecedores</option></select></div>
+          <div class="col-md-3"><input type="date" id="filterDate" class="form-control" /></div>
+          <div class="col-md-3 text-end"><button id="btnClearFilters" class="btn btn-outline-secondary">Limpar filtros</button></div>
+        </div>
+      </div>
+
+      <div class="card p-3">
+        <div class="table-wrap"><table class="table table-striped" id="tableEstoque"><thead></thead><tbody></tbody></table></div>
+      </div>
+    </section>
+
+    <!-- PEDIDOS -->
+    <section id="pedidos" class="view" style="display:none">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h4>Pedidos</h4>
+        <div class="small-muted">Sugestões e geração de pedido</div>
+      </div>
+
+      <div class="card p-3 mb-3">
+        <div class="table-wrap"><table class="table table-sm" id="tablePedidos"><thead><tr><th>#</th><th>Item</th><th>Categoria</th><th>Estoque</th><th>Mínimo</th><th>Sugerido</th><th>Preço Unit.</th><th>Subtotal</th><th>Fornecedor</th></tr></thead><tbody></tbody></table></div>
+        <div class="d-flex justify-content-between align-items-center mt-2">
+          <div>
+            <button id="btnGeneratePDF" class="btn btn-primary">Gerar Pedido (PDF)</button>
+          </div>
+          <div><strong>Total sugerido (R$): </strong><span id="purchaseTotal">0,00</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RELATÓRIOS -->
+    <section id="relatorios" class="view" style="display:none">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h4>Relatórios</h4>
+        <div class="small-muted">Exportar e visualizar históricos</div>
+      </div>
+
+      <div class="card p-3 mb-3">
+        <div class="mb-2 small-muted">Amostras de CSV incluídas (clique para baixar):</div>
+        <div id="sampleLinks" class="d-flex gap-2 flex-wrap"></div>
+      </div>
+
+      <div class="card p-3">
+        <h5>Relatório rápido</h5>
+        <button id="btnExportAllCSV" class="btn btn-outline-secondary">Exportar todos como CSV</button>
+      </div>
+    </section>
+
+    <footer>
+      Sistema de Inventário — Secretaria Municipal de Saúde
+    </footer>
+  </main>
+
+<script>
+// ----------------- SAMPLES CSV -----------------
+const sampleCSVs = {
+  estoque_medicamentos: `Codigo,Nome,Categoria,Quantidade,Estoque_Minimo,Unit_Price,Fornecedor,Validade\nMED001,Paracetamol 500mg,Analgésico,120,100,5.50,Farmabras,2026-05-10\nMED002,Ibuprofeno 400mg,Anti-inflamatório,80,100,6.20,Saúde+,2025-11-02\nMED003,Dipirona 1g,Analgésico,200,150,3.40,BeneFarma,2026-01-20\nMED004,Amoxicilina 500mg,Antibiótico,50,80,12.50,UniMedic,2025-09-15`,
+  estoque_epis: `Codigo,Nome,Categoria,Quantidade,Estoque_Minimo,Unit_Price,Fornecedor,Validade\nEPI001,Luvas descartáveis,EPI,3000,2500,0.02,SegurMed,2028-01-01\nEPI002,Máscaras cirúrgicas,EPI,2000,1500,0.10,ProSafe,2027-09-10\nEPI003,Face Shields,EPI,350,400,4.50,VisuProtect,2029-05-22`,
+  estoque_materiais: `Codigo,Nome,Categoria,Quantidade,Estoque_Minimo,Unit_Price,Fornecedor,Validade\nMAT001,Seringas 3ml,Material,500,700,0.12,HospCenter,2027-12-30\nMAT002,Agulhas 30x7,Material,800,600,0.03,MediSupplies,2028-03-11\nMAT003,Algodão Hidrófilo,Material,150,200,1.20,WhiteMed,2026-08-09`,
+  estoque_laboratorio: `Codigo,Nome,Categoria,Quantidade,Estoque_Minimo,Unit_Price,Fornecedor,Validade\nLAB001,Tubo de Coleta,Laboratório,900,1000,0.50,BioAnalytica,2029-10-01\nLAB002,Lâminas Microscópio,Laboratório,300,500,1.80,GlassTech,2030-01-01\nLAB003,Reagente A1,Reagente,45,60,75.00,ReagMax,2025-04-20`,
+  estoque_vacinas: `Codigo,Nome,Categoria,Quantidade,Estoque_Minimo,Unit_Price,Fornecedor,Validade\nVAC001,Vacina Influenza,Vacina,300,400,8.00,BioPharma,2025-06-10\nVAC002,Vacina Hepatite B,Vacina,150,200,10.50,HealthCare,2026-03-01\nVAC003,Vacina COVID-19,Vacina,80,150,15.00,ImunoPlus,2025-02-15`
+};
+
+// Create download links in Relatórios
+const sampleLinksDiv = document.getElementById('sampleLinks');
+Object.keys(sampleCSVs).forEach(key=>{
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([sampleCSVs[key]],{type:'text/csv'}));
+  a.download = `${key}.csv`;
+  a.className = 'btn btn-sm btn-outline-primary';
+  a.style.marginRight = '6px';
+  a.textContent = key + '.csv';
+  sampleLinksDiv.appendChild(a);
+});
+
+// ----------------- STATE -----------------
+const datasets = []; // array of rows objects
+
+// ----------------- UTIL -----------------
+function parseCSV(text){
+  const lines = text.split(/\r?\n/).filter(l=>l.trim());
+  if(!lines.length) return {headers:[],rows:[]};
+  const headers = lines.shift().split(',').map(h=>h.trim());
+  const rows = lines.map(line=>{
+    const parts = line.split(',').map(p=>p.trim());
+    const obj = {};
+    headers.forEach((h,i)=> obj[h]= parts[i] ?? '');
+    return obj;
+  });
+  return {headers,rows};
+}
+
+function fmtMoney(v){ return Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+
+// ----------------- FILE IMPORT -----------------
+const fileInput = document.getElementById('fileInput');
+const btnSelectCSV = document.getElementById('btnSelectCSV');
+const downloadSamplesBtn = document.getElementById('downloadSamples');
+
+btnSelectCSV.addEventListener('click', ()=> fileInput.click());
+fileInput.addEventListener('change', async (e)=>{
+  const files = Array.from(e.target.files);
+  for(const f of files){
+    try{
+      const text = await f.text();
+      const parsed = parseCSV(text);
+      // normalize numeric and date fields
+      parsed.rows.forEach(r=>{
+        r.Quantidade = Number((r.Quantidade||0));
+        r.Estoque_Minimo = Number((r.Estoque_Minimo||0));
+        r.Unit_Price = Number((r.Unit_Price||0));
+        // keep Validade as string YYYY-MM-DD
+      });
+      datasets.push(...parsed.rows);
+    }catch(err){ console.error('Erro ao ler arquivo', err); }
+  }
+  refreshAll();
+});
+
+// download samples button: triggers automatic downloads of each sample
+downloadSamplesBtn.addEventListener('click', ()=>{
+  Object.entries(sampleCSVs).forEach(([k,v])=>{
+    const blob = new Blob([v],{type:'text/csv'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = `${k}.csv`;
+    document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+  });
+});
+
+// preload sample CSVs into datasets so dashboard shows data initially
+(function loadSamples(){
+  Object.values(sampleCSVs).forEach(text=>{
+    const p = parseCSV(text);
+    p.rows.forEach(r=>{
+      r.Quantidade = Number(r.Quantidade);
+      r.Estoque_Minimo = Number(r.Estoque_Minimo);
+      r.Unit_Price = Number(r.Unit_Price);
+      datasets.push(r);
+    });
+  });
+})();
+
+// ----------------- SPA NAVIGATION -----------------
+const links = document.querySelectorAll('.sidebar nav a');
+const views = document.querySelectorAll('.view');
+links.forEach(a=>{
+  a.addEventListener('click',(e)=>{
+    e.preventDefault();
+    links.forEach(l=>l.classList.remove('active'));
+    a.classList.add('active');
+    const target = a.getAttribute('data-target');
+    views.forEach(v=> v.style.display = (v.id===target)?'block':'none');
+    // when switching, re-render the view to ensure up to date
+    if(target==='dashboard') renderDashboard();
+    if(target==='estoque') renderEstoque();
+    if(target==='pedidos') renderPedidos();
+    if(target==='relatorios') renderRelatorios();
+  });
+});
+
+// ----------------- RENDERERS -----------------
+let chartStock = null; let chartExpiry = null;
+function refreshAll(){ renderDashboard(); renderEstoque(); renderPedidos(); }
+
+function renderDashboard(){
+  const totalItems = datasets.length;
+  document.getElementById('metricTotalItems').textContent = totalItems;
+  const totalValue = datasets.reduce((s,r)=> s + ((Number(r.Quantidade)||0) * (Number(r.Unit_Price)||0)), 0);
+  document.getElementById('metricTotalValue').textContent = fmtMoney(totalValue);
+  const belowMin = datasets.filter(r=> Number(r.Quantidade) < Number(r.Estoque_Minimo)).length;
+  document.getElementById('metricBelowMin').textContent = belowMin;
+  const suppliers = new Set(datasets.map(r=>r.Fornecedor).filter(Boolean));
+  document.getElementById('metricSuppliers').textContent = suppliers.size;
+
+  // stock by category
+  const byCat = {};
+  datasets.forEach(r=>{
+    const c = r.Categoria || 'Sem categoria';
+    byCat[c] = byCat[c] || 0; byCat[c] += Number(r.Quantidade)||0;
+  });
+  const labels = Object.keys(byCat); const data = labels.map(l=>byCat[l]);
+  const ctx = document.getElementById('chartStockByCategory');
+  if(chartStock) chartStock.destroy();
+  chartStock = new Chart(ctx, {type:'bar', data:{labels, datasets:[{label:'Estoque por categoria', data}]}, options:{responsive:true, maintainAspectRatio:false}});
+
+  // expiry distribution (count of items expiring within 6 months)
+  const today = new Date();
+  const expiryBuckets = {'Vencendo < 30d':0,'30-90d':0,'90-180d':0,'>180d':0,'Sem data':0};
+  datasets.forEach(r=>{
+    const d = r.Validade; if(!d){ expiryBuckets['Sem data']++; return; }
+    const diff = (new Date(d) - today)/(1000*60*60*24);
+    if(diff < 30) expiryBuckets['Vencendo < 30d']++;
+    else if(diff < 90) expiryBuckets['30-90d']++;
+    else if(diff < 180) expiryBuckets['90-180d']++;
+    else expiryBuckets['>180d']++;
+  });
+  const ctx2 = document.getElementById('chartExpiry');
+  if(chartExpiry) chartExpiry.destroy();
+  chartExpiry = new Chart(ctx2, {type:'pie', data:{labels:Object.keys(expiryBuckets), datasets:[{data:Object.values(expiryBuckets)}] }, options:{responsive:true}});
+}
+
+function populateFilterOptions(){
+  const cats = new Set(); const sups = new Set();
+  datasets.forEach(r=>{ if(r.Categoria) cats.add(r.Categoria); if(r.Fornecedor) sups.add(r.Fornecedor); });
+  const selCat = document.getElementById('filterCategory'); selCat.innerHTML = '<option value="">Todas as categorias</option>' + [...cats].map(c=>`<option value="${c}">${c}</option>`).join('');
+  const selSup = document.getElementById('filterSupplier'); selSup.innerHTML = '<option value="">Todos os fornecedores</option>' + [...sups].map(s=>`<option value="${s}">${s}</option>`).join('');
+}
+
+function renderEstoque(){
+  populateFilterOptions();
+  const selCat = document.getElementById('filterCategory').value;
+  const selSup = document.getElementById('filterSupplier').value;
+  const selDate = document.getElementById('filterDate').value;
+  const tbody = document.querySelector('#tableEstoque tbody');
+  const thead = document.querySelector('#tableEstoque thead');
+  thead.innerHTML = `<tr><th>Codigo</th><th>Nome</th><th>Categoria</th><th>Quantidade</th><th>Min</th><th>Unidade (R$)</th><th>Fornecedor</th><th>Validade</th></tr>`;
+  const filtered = datasets.filter(r=>{
+    if(selCat && r.Categoria !== selCat) return false;
+    if(selSup && r.Fornecedor !== selSup) return false;
+    if(selDate && r.Validade){ if(new Date(r.Validade) < new Date(selDate)) return false; }
+    return true;
+  });
+  tbody.innerHTML = filtered.map(r=>`<tr>${['Codigo','Nome','Categoria','Quantidade','Estoque_Minimo','Unit_Price','Fornecedor','Validade'].map(k=>`<td>${r[k]??''}</td>`).join('')}</tr>`).join('');
+}
+
+document.getElementById('filterCategory').addEventListener('change', renderEstoque);
+document.getElementById('filterSupplier').addEventListener('change', renderEstoque);
+document.getElementById('filterDate').addEventListener('change', renderEstoque);
+document.getElementById('btnClearFilters').addEventListener('click', ()=>{ document.getElementById('filterCategory').value=''; document.getElementById('filterSupplier').value=''; document.getElementById('filterDate').value=''; renderEstoque(); });
+
+// ----------------- PEDIDOS -----------------
+let currentSuggested = [];
+function renderPedidos(){
+  // compute suggestions where Quantidade < Estoque_Minimo
+  const suggestions = datasets.filter(r=> Number(r.Quantidade) < Number(r.Estoque_Minimo)).map((r,idx)=>{
+    const needed = Math.max(0, Number(r.Estoque_Minimo) - Number(r.Quantidade));
+    return {...r, needed, subtotal: needed * (Number(r.Unit_Price)||0)};
+  });
+  currentSuggested = suggestions;
+  const tbody = document.querySelector('#tablePedidos tbody');
+  tbody.innerHTML = suggestions.map((s,i)=>`<tr data-idx="${i}"><td>${i+1}</td><td>${s.Nome}</td><td>${s.Categoria}</td><td>${s.Quantidade}</td><td>${s.Estoque_Minimo}</td><td><input class="form-control form-control-sm qty-suggest" data-idx="${i}" type="number" value="${s.needed}" min="0" style="width:100px"/></td><td>${fmtMoney(s.Unit_Price)}</td><td class="subtotal">${fmtMoney(s.subtotal)}</td><td>${s.Fornecedor||''}</td></tr>`).join('');
+  updatePurchaseTotal();
+  // attach listeners
+  document.querySelectorAll('.qty-suggest').forEach(input=>{
+    input.addEventListener('input', (e)=>{
+      const idx = Number(input.getAttribute('data-idx'));
+      const val = Number(input.value) || 0; currentSuggested[idx].needed = val; currentSuggested[idx].subtotal = val * (Number(currentSuggested[idx].Unit_Price)||0);
+      input.closest('tr').querySelector('.subtotal').textContent = fmtMoney(currentSuggested[idx].subtotal);
+      updatePurchaseTotal();
+    });
+  });
+}
+
+function updatePurchaseTotal(){
+  const total = currentSuggested.reduce((s,r)=> s + (Number(r.needed||0) * Number(r.Unit_Price||0)),0);
+  document.getElementById('purchaseTotal').textContent = fmtMoney(total);
+}
+
+document.getElementById('btnGeneratePDF').addEventListener('click', ()=>{
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({unit:'pt',format:'a4'});
+  const margin = 40; let y = 40;
+  doc.setFontSize(14); doc.text('Pedido de Compra - Secretaria de Saúde', margin, y); y += 20;
+  doc.setFontSize(11); doc.text(`Data: ${new Date().toLocaleDateString()}`, margin, y); y += 20;
+  doc.setFontSize(10);
+  doc.text('Itens:', margin, y); y += 14;
+  // header
+  doc.text('Qtd  |  Item  |  Fornecedor  |  Unit R$  |  Subtotal R$', margin, y); y+=12;
+  currentSuggested.forEach(item=>{
+    if(Number(item.needed) <=0) return;
+    const line = `${item.needed}  |  ${item.Nome}  |  ${item.Fornecedor||''}  |  ${fmtMoney(item.Unit_Price)}  |  ${fmtMoney(item.subtotal)}`;
+    if(y > 750){ doc.addPage(); y = 40; }
+    doc.text(line, margin, y); y += 12;
+  });
+  y += 10; doc.text(`Total pedido: R$ ${document.getElementById('purchaseTotal').textContent}`, margin, y);
+  doc.save(`pedido_compra_${new Date().toISOString().slice(0,10)}.pdf`);
+});
+
+// ----------------- RELATÓRIOS -----------------
+function renderRelatorios(){ /* nothing dynamic for now */ }
+
+document.getElementById('btnExportAllCSV').addEventListener('click', ()=>{
+  // export current datasets grouped by category
+  const groups = {};
+  datasets.forEach(r=>{ const k = r.Categoria||'outros'; groups[k] = groups[k] || []; groups[k].push(r); });
+  Object.entries(groups).forEach(([k,rows])=>{
+    const headers = Object.keys(rows[0]||{});
+    const lines = [headers.join(',')].concat(rows.map(r=> headers.map(h=>`"${(r[h]||'').toString().replace(/"/g,'""')}"`).join(',')));
+    const blob = new Blob([lines.join('\n')],{type:'text/csv'});
+    const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `${k}_export.csv`; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+  });
+});
+
+// initial render
+refreshAll();
+</script>
+</body>
+</html>
